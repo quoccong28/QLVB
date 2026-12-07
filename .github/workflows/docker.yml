@@ -1,0 +1,61 @@
+name: Docker Compose smoke test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate ephemeral test credentials
+        shell: bash
+        run: |
+          umask 077
+          python - <<'PY'
+          import secrets
+          from pathlib import Path
+          p=secrets.token_hex(24)
+          Path('.env').write_text('DB_PASSWORD='+secrets.token_hex(32)+'\nAPP_SECRET='+secrets.token_hex(32)+'\nADMIN_EMAIL=admin@example.org\nADMIN_PASSWORD='+p+'\nALLOW_EXTERNAL_AI=no\n')
+          PY
+      - name: Build and start
+        run: docker compose up -d --build
+      - name: Verify web and PostgreSQL
+        run: |
+          python - <<'PY'
+          import json,time,urllib.request
+          from pathlib import Path
+          cfg=dict(x.split('=',1) for x in Path('.env').read_text().splitlines())
+          base='http://127.0.0.1:8000'
+          for _ in range(60):
+              try:
+                  with urllib.request.urlopen(base,timeout=3) as r:
+                      assert 'DOCUMENT' in r.read().decode()
+                  break
+              except Exception:
+                  time.sleep(2)
+          else:
+              raise RuntimeError('Application failed to start')
+          def api(path,body=None,token=None):
+              headers={'Content-Type':'application/json'}
+              if token: headers['Authorization']='Bearer '+token
+              req=urllib.request.Request(base+'/api/'+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
+              with urllib.request.urlopen(req,timeout=15) as r: return json.load(r)
+          t=api('login',{'email':cfg['ADMIN_EMAIL'],'password':cfg['ADMIN_PASSWORD']})['token']
+          api('documents',{'number':'CI-01','kind':'in','subject':'Văn bản kiểm thử Docker'},t)
+          assert api('dashboard',token=t)['total']==1
+          print('Docker + PostgreSQL smoke test passed')
+          PY
+      - name: Backup test
+        run: |
+          ./scripts/backup.sh
+          test -n "$(find backups -name '*.dump' -size +0c -print -quit)"
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Cleanup isolated CI environment
+        if: always()
+        run: docker compose down -v
