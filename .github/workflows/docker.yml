@@ -2,6 +2,8 @@ name: Docker Compose smoke test
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +49,9 @@ jobs:
           t=api('login',{'email':cfg['ADMIN_EMAIL'],'password':cfg['ADMIN_PASSWORD']})['token']
           api('documents',{'number':'CI-01','kind':'in','subject':'Văn bản kiểm thử Docker'},t)
           assert api('dashboard',token=t)['total']==1
+          v=api('v5/documents',{'kind':'in','subject':'V5 test'},t)
+          assert v['number']
+          assert api('v5/report',token=t)['total']==2
           print('Docker + PostgreSQL smoke test passed')
           PY
       - name: Backup test

@@ -35,8 +35,10 @@ async def lifespan(app):
             p=os.environ['ADMIN_PASSWORD']; email=os.environ['ADMIN_EMAIL'].lower()
             if len(p)<14: raise RuntimeError('ADMIN_PASSWORD >=14 characters')
             c.execute(text("INSERT INTO users VALUES (:id,:e,:p,'admin','Ban giám hiệu',1)"),dict(id=str(uuid.uuid4()),e=email,p=password(p)))
+        from app.v5 import migrate
+        migrate(c)
     yield
-app=FastAPI(title='AI DOCUMENT MANAGEMENT 360 V4',lifespan=lifespan)
+app=FastAPI(title='AI DOCUMENT MANAGEMENT 360 V5 SMART SCHOOL',lifespan=lifespan)
 def identity(r:Request):
     try: uid=URLSafeTimedSerializer(SECRET).loads(r.headers.get('Authorization','').removeprefix('Bearer '),max_age=3600)
     except BadSignature: raise HTTPException(401,'Phiên đăng nhập không hợp lệ')
@@ -148,3 +150,6 @@ def notify(id:str,v:Notify,u=Depends(identity)):
     except (ValueError,requests.RequestException) as e: raise HTTPException(502,'Tích hợp Google chưa sẵn sàng hoặc thất bại') from e
     with engine.begin() as c: audit(c,u['id'],'notify',id)
     return result
+
+from app.v5 import router as v5_router
+app.include_router(v5_router)
