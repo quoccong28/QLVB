@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+SQLAlchemy>=2,<3
+psycopg[binary]>=3,<4
+python-multipart
+itsdangerous
+requests
+openpyxl
+reportlab
+pytest
+httpx
